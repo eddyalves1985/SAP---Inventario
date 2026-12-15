@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Economato SAP" />
+  <title>Inventário Economato — SAP</title>
+  <link id="manifest-link" rel="manifest" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"] { -moz-appearance: textfield; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes scanline {
+      0%, 100% { top: 18%; }
+      50% { top: 78%; }
+    }
+    .scan-line {
+      animation: scanline 2.2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen pb-28">
+
+  <!-- Top Header -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-4xl mx-auto px-3 py-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-500 text-slate-950 font-bold text-sm shrink-0">SAP</span>
+            <h1 class="text-base sm:text-lg font-bold truncate">Inventário Economato</h1>
+          </div>
+          <p id="file-subtitle" class="text-xs text-slate-400 truncate mt-0.5">EXPORT_20261214_155204.xlsx • Depósito 201</p>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button onclick="openInstallModal()" title="Instalar no Android" class="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-xs font-medium flex items-center gap-1 border border-slate-700">
+            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+            <span class="hidden sm:inline">App Android</span>
+          </button>
+
+          <label class="cursor-pointer px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-xs font-medium flex items-center gap-1 border border-slate-700">
+            <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            <span>Importar SAP</span>
+            <input id="sap-file-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleImportSAP(event)" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Progress & Counters -->
+      <div class="mt-2.5 bg-slate-800/90 rounded-xl p-2.5 border border-slate-700/80">
+        <div class="flex items-center justify-between text-xs mb-1.5">
+          <span class="text-slate-300 font-medium">Progresso: <strong id="stat-counted" class="text-white">0</strong> / <span id="stat-total">0</span> artigos</span>
+          <div class="flex items-center gap-3">
+            <span class="text-emerald-400 font-semibold">Certos: <span id="stat-ok">0</span></span>
+            <span class="text-amber-400 font-semibold">Diferenças: <span id="stat-diff">0</span></span>
+          </div>
+        </div>
+        <div class="w-full h-2 bg-slate-700 rounded-full overflow-hidden">
+          <div id="progress-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Search Bar + Camera Trigger -->
+      <div class="mt-2.5 flex items-center gap-2">
+        <div class="relative flex-1">
+          <svg class="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z"/></svg>
+          <input
+            id="search-input"
+            type="text"
+            autocomplete="off"
+            placeholder="Pesquisar por nome ou código SAP..."
+            class="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white text-slate-900 placeholder-slate-400 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-400 shadow-inner"
+            oninput="onSearchInput()"
+          />
+          <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold">✕</button>
+        </div>
+
+        <button onclick="openCameraModal()" class="px-3.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-slate-950 font-bold text-sm flex items-center gap-1.5 shadow shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <span>Câmara</span>
+        </button>
+      </div>
+
+      <!-- Grupo de Mercadorias Pills (Categorias / Diversos / Comidas / Bebidas) -->
+      <div id="group-filter-bar" class="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+
+      <!-- Status & UM Filter Pills -->
+      <div class="mt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <button data-filter="all" onclick="setStatusFilter('all')" class="filter-pill px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500 text-slate-950 shrink-0">Todos</button>
+        <button data-filter="pending" onclick="setStatusFilter('pending')" class="filter-pill px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 shrink-0">Por Contar</button>
+        <button data-filter="counted" onclick="setStatusFilter('counted')" class="filter-pill px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 shrink-0">Contados</button>
+        <button data-filter="diff" onclick="setStatusFilter('diff')" class="filter-pill px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 shrink-0">Com Diferenças</button>
+        <button data-filter="ok" onclick="setStatusFilter('ok')" class="filter-pill px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 shrink-0">Sem Diferenças</button>
+        <select id="unit-filter" onchange="renderList()" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700 shrink-0 focus:outline-none">
+          <option value="ALL">UM: Todas</option>
+        </select>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Items List -->
+  <main class="max-w-4xl mx-auto px-3 pt-3">
+    <div class="flex items-center justify-between mb-2 px-1">
+      <span id="results-label" class="text-xs font-semibold text-slate-500">A mostrar 0 artigos</span>
+      <button onclick="resetAllCounts()" class="text-xs font-semibold text-rose-600 hover:underline">Limpar contagens</button>
+    </div>
+
+    <div id="items-container" class="space-y-2.5"></div>
+
+    <div id="empty-state" class="hidden bg-white rounded-2xl p-8 text-center border border-slate-200 mt-4">
+      <p class="text-slate-700 font-semibold">Nenhum artigo encontrado.</p>
+      <p class="text-xs text-slate-500 mt-1">Tente limpar os filtros ou pesquisar por outro termo.</p>
+      <button onclick="clearSearch(); setGroupFilter('ALL'); setStatusFilter('all');" class="mt-3 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Mostrar todos os artigos</button>
+    </div>
+  </main>
+
+  <!-- Fixed Bottom Export Bar -->
+  <footer class="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 z-30 shadow-lg">
+    <div class="max-w-4xl mx-auto px-3 py-2.5 flex items-center gap-2">
+      <button onclick="copyEconomatoColumn()" class="flex-1 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 border border-slate-300">
+        <svg class="w-4 h-4 text-slate-700 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+        <span>Copiar Coluna</span>
+      </button>
+
+      <button onclick="exportToExcel()" class="flex-[1.4] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        <span>Exportar Excel (.xlsx)</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- CAMERA SCANNER MODAL -->
+  <div id="camera-modal" class="hidden fixed inset-0 z-50 bg-slate-950/95 flex flex-col">
+    <div class="flex items-center justify-between px-4 py-3 text-white border-b border-slate-800">
+      <div>
+        <h2 class="font-bold text-base">Ler Etiqueta SAP</h2>
+        <p id="camera-status" class="text-xs text-emerald-400">A iniciar câmara traseira...</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="torch-btn" onclick="toggleTorch()" class="hidden px-3 py-1.5 rounded-lg bg-slate-800 text-amber-300 text-xs font-bold border border-slate-700">Lanterna</button>
+        <button onclick="closeCameraModal()" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">Fechar ✕</button>
+      </div>
+    </div>
+
+    <div class="relative flex-1 flex items-center justify-center overflow-hidden bg-black">
+      <video id="camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+      <canvas id="ocr-canvas" class="hidden"></canvas>
+
+      <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-6">
+        <div class="w-72 sm:w-80 h-44 border-2 border-emerald-400 rounded-2xl relative shadow-[0_0_0_9999px_rgba(0,0,0,0.5)]">
+          <div class="scan-line absolute left-3 right-3 h-0.5 bg-emerald-400 shadow-[0_0_8px_#34d399]"></div>
+          <span class="absolute -top-6 left-1/2 -translate-x-1/2 bg-slate-900/90 text-emerald-300 text-[11px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap">Aponte para o código de barras ou número SAP</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="p-4 bg-slate-900 border-t border-slate-800 space-y-2.5">
+      <button id="ocr-btn" onclick="captureAndRunOCR()" class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+        <span id="ocr-btn-text">Ler Número Impresso na Etiqueta (OCR)</span>
+      </button>
+      <div id="ocr-candidates" class="hidden flex flex-wrap items-center justify-center gap-2 pt-1"></div>
+      <div id="photo-fallback-row" class="hidden pt-1">
+        <button onclick="document.getElementById('photo-capture-input').click()" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-slate-950 font-bold text-xs sm:text-sm">
+          Fotografar Etiqueta com Câmara do Telemóvel
+        </button>
+        <input id="photo-capture-input" type="file" accept="image/*" capture="environment" class="hidden" onchange="handlePhotoCapture(event)" />
+      </div>
+      <p class="text-[11px] text-center text-slate-400">Códigos de barras e QR são lidos automaticamente. Se a etiqueta tiver apenas números impressos, toque no botão azul acima.</p>
+    </div>
+  </div>
+
+  <!-- QUICK COUNT POPUP -->
+  <div id="quick-count-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+    <div class="bg-white w-full max-w-md rounded-2xl p-4 shadow-2xl border border-slate-200">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span id="qc-code" class="inline-block px-2.5 py-0.5 rounded-md bg-slate-900 text-emerald-400 font-mono text-xs font-bold">2003855</span>
+          <span id="qc-group" class="inline-block ml-1 px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-xs font-bold">Diversos</span>
+          <span id="qc-unit" class="inline-block ml-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-bold">UN</span>
+          <h3 id="qc-name" class="text-base font-bold text-slate-900 mt-1.5 leading-snug">Nome do Artigo</h3>
+        </div>
+        <button onclick="closeQuickCountModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 font-bold flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="mt-3 grid grid-cols-2 gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-center">
+        <div>
+          <p class="text-[11px] text-slate-500 font-medium">Stock SAP</p>
+          <p id="qc-sap" class="text-lg font-extrabold text-slate-800">0</p>
+        </div>
+        <div>
+          <p class="text-[11px] text-slate-500 font-medium">Diferença (SAP - Econ.)</p>
+          <p id="qc-diff" class="text-lg font-extrabold text-slate-400">—</p>
+        </div>
+      </div>
+
+      <div class="mt-3">
+        <label class="block text-xs font-bold text-slate-700 mb-1">Quantidade Contada (ECONOMATO)</label>
+        <div class="flex items-center gap-2">
+          <button onclick="adjustQuickCount(-1)" class="w-12 h-12 rounded-xl bg-slate-200 active:bg-slate-300 text-xl font-black text-slate-800">−</button>
+          <input id="qc-input" type="number" step="any" inputmode="decimal" placeholder="0" oninput="updateQuickCountDiff()" onkeydown="if(event.key==='Enter') saveQuickCount(false)" class="flex-1 h-12 text-center text-2xl font-extrabold rounded-xl border-2 border-emerald-500 focus:outline-none bg-white text-slate-900" />
+          <button onclick="adjustQuickCount(1)" class="w-12 h-12 rounded-xl bg-slate-200 active:bg-slate-300 text-xl font-black text-slate-800">+</button>
+        </div>
+      </div>
+
+      <div class="mt-3 grid grid-cols-2 gap-2">
+        <button onclick="setQuickExactSAP()" class="py-2.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold text-xs">✓ Igual ao SAP (<span id="qc-sap-btn">0</span>)</button>
+        <button onclick="setQuickZero()" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs">Sem Stock (0)</button>
+      </div>
+
+      <div class="mt-3 grid grid-cols-2 gap-2">
+        <button onclick="saveQuickCount(true)" class="py-3 rounded-xl bg-slate-900 text-white font-bold text-xs sm:text-sm">Guardar e Ler Próximo</button>
+        <button onclick="saveQuickCount(false)" class="py-3 rounded-xl bg-emerald-600 text-white font-bold text-xs sm:text-sm">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CALCULATOR MODAL -->
+  <div id="calc-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl p-4 shadow-xl">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="font-bold text-sm text-slate-900">Calculadora de Caixas / Embalagens</h3>
+        <button onclick="closeCalcModal()" class="text-slate-500 font-bold">✕</button>
+      </div>
+      <p id="calc-item-title" class="text-xs text-slate-600 mb-3 truncate"></p>
+      <div class="space-y-2.5">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nº de Caixas / Pacotes</label>
+            <input id="calc-boxes" type="number" inputmode="decimal" value="1" oninput="updateCalcPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-base" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Qtd por Caixa</label>
+            <input id="calc-per-box" type="number" inputmode="decimal" placeholder="Ex: 100" oninput="updateCalcPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-base" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">+ Unidades Soltas</label>
+          <input id="calc-loose" type="number" inputmode="decimal" value="0" oninput="updateCalcPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-base" />
+        </div>
+        <div class="bg-slate-100 rounded-xl p-2.5 text-center">
+          <span class="text-xs text-slate-500">Total Calculado: </span>
+          <strong id="calc-total" class="text-lg font-extrabold text-emerald-700">0</strong>
+        </div>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button onclick="applyCalc(false)" class="py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs">Substituir Valor</button>
+          <button onclick="applyCalc(true)" class="py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs">Somar ao Atual</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ANDROID INSTALL GUIDE MODAL -->
+  <div id="install-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl p-5 shadow-xl">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="font-bold text-base text-slate-900">Instalar no Telemóvel Android</h3>
+        <button onclick="closeInstallModal()" class="text-slate-500 font-bold">✕</button>
+      </div>
+      <ol class="list-decimal list-inside space-y-2 text-xs sm:text-sm text-slate-700 mt-2">
+        <li>Abra este ficheiro HTML no <strong>Google Chrome</strong> do seu Android.</li>
+        <li>Toque no menu <strong>⋮</strong> (três pontos no canto superior direito).</li>
+        <li>Escolha <strong>"Adicionar ao ecrã principal"</strong> ou <strong>"Instalar aplicação"</strong>.</li>
+        <li>A app passa a abrir em ecrã inteiro, guarda as contagens offline no telemóvel e permite importar novos ficheiros Excel do SAP sempre que precisar.</li>
+      </ol>
+      <button id="pwa-install-btn" onclick="triggerPWAInstall()" class="hidden mt-4 w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-sm">Instalar Agora</button>
+      <button onclick="closeInstallModal()" class="mt-3 w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm">Entendido</button>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl border border-slate-700"></div>
+
+  <script>
+    // Embedded SAP dataset from EXPORT_20261214_155204.xlsx (181 items with Grupo de mercadorias)
+    const INITIAL_DATA = [["2006947", "Abre Capsulas", "0201", "ZDIVERSOS", "UN", 9.0, null], ["2011067", "Absolut 700 ml", "0201", "ZBEBIDAS", "GR", 15.0, null], ["2020354", "Acucar em po Pacote 500 grs", "0201", "ZCOMIDAS", "KG", 0.5, null], ["2011495", "Adocante Saquetas Cx", "0201", "ZCOMIDAS", "CX", 32.0, null], ["2003867", "Agrafador 24/6", "0201", "ZDIVERSOS", "UN", 1.0, null], ["2012319", "Agrafes 24/6", "0201", "ZDIVERSOS", "CX", 30.0, null], ["2024544", "Agua Aqualy Tetra Pack 1L", "0201", "ZBEBIDAS", "UN", 900.0, null], ["2024542", "Agua Aqualy Tetra Pack 33cl", "0201", "ZBEBIDAS", "UN", 2107.0, null], ["2019705", "Alcool Etilico 70%", "0201", "ZDIVERSOS", "UN", 9.0, null], ["2019789", "Alcool Gel 380 ml", "0201", "ZDIVERSOS", "FRC", 90.0, null], ["2030949", "Ambientador 750ml Lavanda", "0201", "ZDIVERSOS", "FRC", 336.0, null], ["2012854", "Azeite DOSE 10 ml", "0201", "ZCOMIDAS", "SQT", 1400.0, null], ["2012000", "Azeite Lt", "0201", "ZCOMIDAS", "L", 15.0, null], ["2011093", "Bacardi 700ml", "0201", "ZBEBIDAS", "GR", 13.0, null], ["2014673", "Bacon Fumado Fatiado Limiana 0.500 Gr", "0201", "ZCOMIDAS", "KG", 36.0, null], ["2011322", "Bailey's 700 ml", "0201", "ZBEBIDAS", "GR", 61.0, null], ["2018774", "Bebida de Soja Calcio 250ml", "0201", "ZCOMIDAS", "PAC", 72.0, null], ["2019203", "Bebida de Soja Lt", "0201", "ZCOMIDAS", "L", 6.0, null], ["2024267", "Bloco de Notas HIE", "0201", "ZDIVERSOS", "UN", 13500.0, null], ["2003904", "Blocos para Flip Chart", "0201", "ZDIVERSOS", "UN", 10.0, null], ["2003942", "Bolsas p/Plastificar A4 c/100", "0201", "ZDIVERSOS", "UN", 2.0, null], ["2003851", "Borracha", "0201", "ZDIVERSOS", "UN", 10.0, null], ["2019888", "Cabo Vileda Vassoura", "0201", "ZDIVERSOS", "UN", 6.0, null], ["2004520", "Cabos Alumínio 1.5mt", "0201", "ZDIVERSOS", "UN", 2.0, null], ["2011866", "Canela Moída Kg", "0201", "ZCOMIDAS", "KG", 0.61, null], ["2003749", "Caneta de Acetato", "0201", "ZDIVERSOS", "UN", 30.0, null], ["2029550", "Caneta HI Express", "0201", "ZDIVERSOS", "UN", 21050.0, null], ["2006528", "Capa A4 c/Elasticos", "0201", "ZDIVERSOS", "UN", 2.0, null], ["2003992", "Cartao Bem Vindo HIE LISAG", "0201", "ZDIVERSOS", "UN", 600.0, null], ["2024112", "Cartao Bem Vindo HIE LISAL", "0201", "ZDIVERSOS", "UN", 500.0, null], ["2003991", "Cartao Bem Vindo HIE LISAP", "0201", "ZDIVERSOS", "UN", 1050.0, null], ["2003990", "Cartao de Visita Hotel", "0201", "ZDIVERSOS", "UN", 2500.0, null], ["2023861", "Cartao Magnetico Impresso IHG", "0201", "ZDIVERSOS", "UN", 1500.0, null], ["2024235", "Cartao Porta Chaves Cadeia HIE PT", "0201", "ZDIVERSOS", "UN", 22650.0, null], ["2025567", "Cartao Porta Chaves Cadeia HIE UK", "0201", "ZDIVERSOS", "UN", 17997.75, null], ["2026731", "Cartao RFID madeira IHG", "0201", "ZDIVERSOS", "UN", 4600.0, null], ["2025629", "Cereais Arroz/Trigo Integral 750gr 16305", "0201", "ZCOMIDAS", "PAC", 24.0, null], ["2019956", "Cereais Chocolate (chocapic) Kg", "0201", "ZCOMIDAS", "KG", 23.0, null], ["2005154", "Cha Ahmad Camomila", "0201", "ZCOMIDAS", "SQT", 1200.0, null], ["2005056", "Cha Ahmad Earl Grey", "0201", "ZCOMIDAS", "SQT", 2000.0, null], ["2005058", "Cha Ahmad English Breakfast", "0201", "ZCOMIDAS", "SQT", 1100.0, null], ["2014750", "Chá Tetley Camomila DOSE", "0201", "ZCOMIDAS", "SQT", 1250.0, null], ["2014759", "Chá Tetley Preto DOSE", "0201", "ZCOMIDAS", "SQT", 2500.0, null], ["2014760", "Chá Tetley Tilia DOSE", "0201", "ZCOMIDAS", "SQT", 1750.0, null], ["2013595", "Chá Tetley Verde DOSE", "0201", "ZCOMIDAS", "SQT", 1500.0, null], ["2024527", "Cinta de Bagagem HIE", "0201", "ZDIVERSOS", "UN", 25500.0, null], ["2012317", "Clips nº 10", "0201", "ZDIVERSOS", "CX", 16.0, null], ["2012316", "Clips nº 4", "0201", "ZDIVERSOS", "CX", 17.0, null], ["2004663", "Copo Descartavel 110ml Branco s/Logo", "0201", "ZDIVERSOS", "UN", 10500.0, null], ["2023834", "Copo Descartavel 240ml  Branco S/Logo", "0201", "ZDIVERSOS", "UN", 16530.0, null], ["2011588", "Corn Flakes 1Kg", "0201", "ZCOMIDAS", "KG", 37.0, null], ["2003856", "Corrector", "0201", "ZDIVERSOS", "UN", 13.0, null], ["2015957", "Creme Avela kg", "0201", "ZCOMIDAS", "KG", 9.0, null], ["2016018", "Doce Morango Kg", "0201", "ZCOMIDAS", "KG", 8.0, null], ["2016019", "Doce Pessego  Kg", "0201", "ZCOMIDAS", "KG", 20.0, null], ["2024080", "Door Hanger Do not Disturb HIE", "0201", "ZDIVERSOS", "UN", 1500.0, null], ["2004058", "Envelope Cadeia c/janela", "0201", "ZDIVERSOS", "UN", 7500.0, null], ["2004059", "Envelope Cadeia s/janela", "0201", "ZDIVERSOS", "UN", 15500.0, null], ["2030385", "Escala Bco 75 cl", "0201", "ZBEBIDAS", "GR", 396.0, null], ["2030537", "Escala Rosé 75 cl", "0201", "ZBEBIDAS", "GR", 180.0, null], ["2030396", "Escala Tto 75 cl", "0201", "ZBEBIDAS", "GR", 342.0, null], ["2003744", "Esferografica Uniball", "0201", "ZDIVERSOS", "UN", 25.0, null], ["2022561", "Esfregao power inox", "0201", "ZDIVERSOS", "UN", 20.0, null], ["2004538", "Esfregona Recarga", "0201", "ZDIVERSOS", "UN", 18.0, null], ["2020941", "Espatula Silicone 36 cm (salazar)", "0201", "ZDIVERSOS", "UN", 4.0, null], ["2005993", "Fiambre pa  fatiado", "0201", "ZCOMIDAS", "KG", 14.4, null], ["2003129", "Fiambre Peito Peru Fatiado Kg", "0201", "ZCOMIDAS", "KG", 12.0, null], ["2003879", "Fita Adesiva 19x33", "0201", "ZDIVERSOS", "UN", 14.0, null], ["2027860", "Fita Adesiva 50x60mm Tranparente", "0201", "ZDIVERSOS", "UN", 4.0, null], ["2014691", "Frigideira 24 cm", "0201", "ZDIVERSOS", "UN", 1.0, null], ["2031282", "Funil Inox 15x15x15", "0201", "ZDIVERSOS", "UN", 3.0, null], ["2003848", "Furador Standard", "0201", "ZDIVERSOS", "UN", 2.0, null], ["2014575", "Gin Bombay Original 75cl", "0201", "ZBEBIDAS", "GR", 30.0, null], ["2011065", "Gin Hendrick S 0,70", "0201", "ZBEBIDAS", "GR", 23.0, null], ["2012997", "Guardanapos 33x33 (A36) 2 Folhas", "0201", "ZDIVERSOS", "PAC", 108.0, null], ["2021619", "Individuais Papel Hie 40x30 Cm", "0201", "ZDIVERSOS", "UN", 34000.0, null], ["2019180", "Iogurte com pedaços Morango Kg", "0201", "ZCOMIDAS", "KG", 30.0, null], ["2021032", "Iogurte Natural Cremoso Balde", "0201", "ZCOMIDAS", "KG", 60.0, null], ["2011189", "J. Walker Red Label 700ml", "0201", "ZBEBIDAS", "GR", 50.0, null], ["2011193", "Jameson 700 ml", "0201", "ZBEBIDAS", "GR", 20.0, null], ["2011190", "JB 700ml", "0201", "ZBEBIDAS", "GR", 33.0, null], ["2030951", "Ketchup Saco 2,5 KG", "0201", "ZCOMIDAS", "SAC", 5.0, null], ["2004315", "Kit Barba Abc Line Straw", "0201", "ZDIVERSOS", "UN", 1000.0, null], ["2004314", "Kit dentes ABC Line Straw", "0201", "ZDIVERSOS", "UN", 1350.0, null], ["2004301", "Kit's Costura ABC Line", "0201", "ZDIVERSOS", "UN", 500.0, null], ["2027770", "Lapis Cera CX 6 UN Holiday Inn", "0201", "ZDIVERSOS", "CX", 175.0, null], ["2003741", "Lapis Moris nº2", "0201", "ZDIVERSOS", "UN", 24.0, null], ["2011443", "Leite Magro", "0201", "ZCOMIDAS", "L", 138.0, null], ["2011442", "Leite Meio Gordo", "0201", "ZCOMIDAS", "L", 66.0, null], ["2016649", "Leite Sem Lactose 200ml", "0201", "ZCOMIDAS", "PAC", 54.0, null], ["2020390", "Lenco facial Maxi", "0201", "ZDIVERSOS", "PAC", 48.0, null], ["2011309", "Licor Beirão 700ml", "0201", "ZBEBIDAS", "GR", 55.0, null], ["2015110", "Luva p/Forno (Par)", "0201", "ZDIVERSOS", "UN", 3.0, null], ["2004637", "Luvas Nitrilo Par", "0201", "ZDIVERSOS", "UN", 69.0, null], ["2030952", "Maionese Saco 2,5 KG", "0201", "ZCOMIDAS", "SAC", 7.0, null], ["2024354", "Manteiga Paysan Breton Meio Sal (10g) KG", "0201", "ZCOMIDAS", "KG", 18.0, null], ["2024355", "Manteiga Paysan Breton SEM Sal (10g) KG", "0201", "ZCOMIDAS", "KG", 11.0, null], ["2027690", "Marcador Permanente Edding Branco", "0201", "ZDIVERSOS", "UN", 11.0, null], ["2006480", "Marcador Quadro Branco Cores Diversas", "0201", "ZDIVERSOS", "UN", 4.0, null], ["2003743", "Marcadores de Reuniao Permanentes", "0201", "ZDIVERSOS", "UN", 14.0, null], ["2003747", "Marcadores Flurescentes", "0201", "ZDIVERSOS", "UN", 46.0, null], ["2011480", "Margarina Becel couvete c/ 10gr (Cx 100)", "0201", "ZCOMIDAS", "PAC", 400.0, null], ["2015833", "Mel Kg", "0201", "ZCOMIDAS", "KG", 54.0, null], ["2019112", "Mexedor Bebidas em Madeira 10cm", "0201", "ZDIVERSOS", "UN", 12500.0, null], ["2004631", "Mexedor Bebidas em Madeira 14cm", "0201", "ZDIVERSOS", "UN", 9000.0, null], ["2003929", "Micas", "0201", "ZDIVERSOS", "UN", 30.0, null], ["2031281", "Molas p/Sacos c/30", "0201", "ZDIVERSOS", "EMB", 9.0, null], ["2014863", "Montaria Branco 75 cl", "0201", "ZBEBIDAS", "GR", 240.0, null], ["2017698", "Montaria Rose 75 cl", "0201", "ZBEBIDAS", "GR", 300.0, null], ["2014864", "Montaria Tinto 75 cl", "0201", "ZBEBIDAS", "GR", 240.0, null], ["2030953", "Mostarda Saco 2,5 KG", "0201", "ZCOMIDAS", "SAC", 6.0, null], ["2005673", "Muesli Kg", "0201", "ZCOMIDAS", "KG", 48.0, null], ["2001753", "Natas para Café 7,5g (info 240)", "0201", "ZCOMIDAS", "UN", 4560.0, null], ["2011549", "Nescafe Classico Saquetas 2gr", "0201", "ZCOMIDAS", "SQT", 1200.0, null], ["2011485", "Nescafe Descafeinado 2gr", "0201", "ZCOMIDAS", "SQT", 720.0, null], ["2028850", "Nescafé Lote Intenso 1Kg", "0201", "ZCOMIDAS", "UN", 18.0, null], ["2017212", "Nescafe Rich Roast Soluvel 500gr", "0201", "ZCOMIDAS", "EMB", 36.0, null], ["2017392", "Nescafe Ristretto Dcf Poche (250 gr)", "0201", "ZCOMIDAS", "EMB", 1.0, null], ["2019078", "Nesquick Lacteo Etiq 10x1Kg", "0201", "ZCOMIDAS", "KG", 10.0, null], ["2018169", "Nestle Leite em po 15,5% SEM AÇUCAR 500g", "0201", "ZCOMIDAS", "EMB", 240.0, null], ["2011438", "Ovo Liquido", "0201", "ZCOMIDAS", "L", 110.0, null], ["2014672", "Paio York fatiado kg", "0201", "ZCOMIDAS", "KG", 2.0, null], ["2019107", "Palhinha de Papel normal", "0201", "ZDIVERSOS", "UN", 500.0, null], ["2012326", "Papel Fotocopia A4 Resma", "0201", "ZDIVERSOS", "RES", 125.0, null], ["2012807", "Papel Higiénico 56 mts RENOVA (20 unid)", "0201", "ZDIVERSOS", "RLO", 240.0, null], ["2002971", "Papel Siliconizado", "0201", "ZDIVERSOS", "UN", 3.0, null], ["2004513", "Pas de Plastico com Cabo", "0201", "ZDIVERSOS", "UN", 5.0, null], ["2003930", "Pasta  Arq. Morto", "0201", "ZDIVERSOS", "UN", 5.0, null], ["2017341", "Pastilha Pro Nespresso Descafeinado 50Un", "0201", "ZCOMIDAS", "UN", 100.0, null], ["2017215", "Pastilha Pro Nespresso Express Forte 50U", "0201", "ZCOMIDAS", "UN", 100.0, null], ["2017214", "Pastilha Pro Nespresso Ristreto Intenso", "0201", "ZCOMIDAS", "UN", 300.0, null], ["2012673", "Pelicula Aderente 300mts", "0201", "ZDIVERSOS", "RLO", 33.0, null], ["2016808", "Pelicula Aderente 45*300mt", "0201", "ZDIVERSOS", "RLO", 12.0, null], ["2016559", "Pensos Higienicos", "0201", "ZDIVERSOS", "EMB", 104.0, null], ["2016854", "Pensos Higienicos (Tampoes)", "0201", "ZDIVERSOS", "EMB", 48.0, null], ["2014939", "Pente C Cartao ABC LINE", "0201", "ZDIVERSOS", "UN", 600.0, null], ["2016476", "Pilha Alcalina LR14 1,5V (BL2)", "0201", "ZDIVERSOS", "UN", 100.0, null], ["2007063", "Pilhas LR03 (AAA)", "0201", "ZDIVERSOS", "UN", 712.0, null], ["2007064", "Pilhas LR6 (AA)", "0201", "ZDIVERSOS", "UN", 568.0, null], ["2025011", "Pimenta Preta DOSE", "0201", "ZCOMIDAS", "SQT", 5500.0, null], ["2030156", "Porto Kopke Fine Tawny 75 cl", "0201", "ZBEBIDAS", "GR", 61.0, null], ["2030587", "Porto Kopke Fine White 75cl", "0201", "ZBEBIDAS", "GR", 34.0, null], ["2012332", "Post-It 653 51x38", "0201", "ZDIVERSOS", "BLC", 40.0, null], ["2012331", "Post-it 654 76*76 / 75*75  /  75*50", "0201", "ZDIVERSOS", "BLC", 20.0, null], ["2001803", "Queijo Brie Neutro", "0201", "ZCOMIDAS", "KG", 14.572, null], ["2016034", "Queijo Flamengo Fatiado Kg", "0201", "ZCOMIDAS", "KG", 38.417, null], ["2001779", "Queijo Fresco 1kg", "0201", "ZCOMIDAS", "KG", 60.0, null], ["2012606", "Rolo Industrial Branco", "0201", "ZDIVERSOS", "RLO", 4.0, null], ["2013428", "Rolo Papel Termico 57x40x11 Multibanco", "0201", "ZDIVERSOS", "RLO", 90.0, null], ["2003858", "Saca Agrafes", "0201", "ZDIVERSOS", "UN", 1.0, null], ["2006946", "Saca Rolhas", "0201", "ZDIVERSOS", "UN", 13.0, null], ["2022657", "Saco Amostra Zip 10x12", "0201", "ZDIVERSOS", "UN", 1000.0, null], ["2004312", "Saco de Lavandaria", "0201", "ZDIVERSOS", "UN", 1600.0, null], ["2018789", "Saco Higienico Recarga com 25 (100)", "0201", "ZDIVERSOS", "UN", 300.0, null], ["2024776", "Saco Kraft Verjurado 18x9x21 c/ asa", "0201", "ZDIVERSOS", "UN", 2107.0, null], ["2012667", "Sacos Cristal 30*40", "0201", "ZDIVERSOS", "KG", 25.0, null], ["2012664", "Sacos Cristal 40*60", "0201", "ZDIVERSOS", "KG", 10.0, null], ["2012663", "Sacos Pretos 90*120*08", "0201", "ZDIVERSOS", "KG", 130.0, null], ["2012855", "Sal DOSE Individual", "0201", "ZCOMIDAS", "SQT", 3000.0, null], ["2003094", "Salsichas Frescas Porco Cocktail", "0201", "ZCOMIDAS", "KG", 12.0, null], ["2023952", "Tampa Preta Copo Descartavel 110ml", "0201", "ZDIVERSOS", "UN", 6100.0, null], ["2023951", "Tampa Preta Copo Descartavel 240ml", "0201", "ZDIVERSOS", "UN", 5200.0, null], ["2024012", "Terrina Branca 30ml Pack 250un (126.69)", "0201", "ZDIVERSOS", "PAC", 61.0, null], ["2003836", "Tesoura", "0201", "ZDIVERSOS", "UN", 2.0, null], ["2004316", "Toalha Gofrada (Cliente)", "0201", "ZDIVERSOS", "CX", 1.0, null], ["2014937", "Touca Banho C Cartao ABC Line", "0201", "ZDIVERSOS", "UN", 1000.0, null], ["2022343", "Urban Skincar Back. Hand&body clea 500ml", "0201", "ZDIVERSOS", "FRC", 112.0, null], ["2022344", "Urban Skincar Back. Hand&body clean  5Lt", "0201", "ZDIVERSOS", "BID", 32.0, null], ["2022342", "Urban Skincar Backstreet Hair Wash 500ml", "0201", "ZDIVERSOS", "FRC", 112.0, null], ["2022341", "Urban Skincare Bacstreet Hair Wash 5lt", "0201", "ZDIVERSOS", "BID", 52.0, null], ["2004518", "Vassoura Nylon Rija", "0201", "ZDIVERSOS", "UN", 4.0, null], ["2023994", "Wallet Stickers Club EN", "0201", "ZDIVERSOS", "UN", 975.0, null], ["2023989", "Wallet Stickers Club PT", "0201", "ZDIVERSOS", "UN", 2175.0, null], ["2023998", "Wallet Stickers Diamond Elite EN", "0201", "ZDIVERSOS", "UN", 975.0, null], ["2023993", "Wallet Stickers Diamond Elite PT", "0201", "ZDIVERSOS", "UN", 675.0, null], ["2023996", "Wallet Stickers Gold Elite EN", "0201", "ZDIVERSOS", "UN", 975.0, null], ["2023991", "Wallet Stickers Gold Elite PT", "0201", "ZDIVERSOS", "UN", 675.0, null], ["2023997", "Wallet Stickers Platinum Elite EN", "0201", "ZDIVERSOS", "UN", 750.0, null], ["2023992", "Wallet Stickers Platinum Elite PT", "0201", "ZDIVERSOS", "UN", 900.0, null], ["2023995", "Wallet Stickers Silver Elite EN", "0201", "ZDIVERSOS", "UN", 1050.0, null], ["2023990", "Wallet Stickers Silver Elite PT", "0201", "ZDIVERSOS", "UN", 750.0, null]];
+
+    const STORAGE_KEY = 'economato_sap_inventory_v3';
+    const META_KEY = 'economato_sap_meta_v3';
+
+    let items = [];
+    let meta = { filename: 'EXPORT_20261214_155204.xlsx', sheetName: 'Data', hasGroupCol: true };
+    let statusFilter = 'all';
+    let groupFilter = 'ALL';
+    let quickIndex = null;
+    let calcIndex = null;
+
+    // Camera state
+    let cameraStream = null;
+    let scanLoopActive = false;
+    let barcodeDetector = null;
+    let torchOn = false;
+    let deferredInstallPrompt = null;
+
+    // Generate PWA Manifest dynamically
+    (function setupManifest() {
+      const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0f172a"/><rect x="48" y="48" width="416" height="416" rx="72" fill="#10b981"/><text x="256" y="295" font-family="Arial,sans-serif" font-weight="bold" font-size="160" text-anchor="middle" fill="#0f172a">SAP</text></svg>`;
+      const iconUrl = 'data:image/svg+xml;base64,' + btoa(svgIcon);
+      const manifest = {
+        name: 'Inventário Economato SAP',
+        short_name: 'Economato',
+        start_url: '.',
+        display: 'standalone',
+        background_color: '#0f172a',
+        theme_color: '#0f172a',
+        icons: [{ src: iconUrl, sizes: '512x512', type: 'image/svg+xml' }]
+      };
+      const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+      document.getElementById('manifest-link').href = URL.createObjectURL(blob);
+    })();
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      document.getElementById('pwa-install-btn').classList.remove('hidden');
+    });
+
+    function triggerPWAInstall() {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      deferredInstallPrompt.userChoice.then(() => {
+        deferredInstallPrompt = null;
+        closeInstallModal();
+      });
+    }
+
+    function normalizeText(str) {
+      return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+    }
+
+    function formatGroupLabel(grp) {
+      const g = String(grp || '').trim().toUpperCase();
+      if (!g) return 'Outros';
+      if (g === 'ZDIVERSOS' || g === 'DIVERSOS') return 'Diversos';
+      if (g === 'ZCOMIDAS' || g === 'COMIDAS') return 'Comidas';
+      if (g === 'ZBEBIDAS' || g === 'BEBIDAS') return 'Bebidas';
+      return g.replace(/^Z/, '');
+    }
+
+    function getGroupBadgeStyle(grp) {
+      const g = String(grp || '').trim().toUpperCase();
+      if (g.includes('COMIDA')) return 'bg-orange-100 text-orange-800 border-orange-200';
+      if (g.includes('BEBIDA')) return 'bg-sky-100 text-sky-800 border-sky-200';
+      if (g.includes('DIVERSO')) return 'bg-violet-100 text-violet-800 border-violet-200';
+      return 'bg-slate-100 text-slate-700 border-slate-200';
+    }
+
+    function formatNum(n) {
+      if (n === null || n === undefined || Number.isNaN(n)) return '—';
+      return Number.isInteger(n) ? n.toLocaleString('pt-PT') : n.toLocaleString('pt-PT', { maximumFractionDigits: 3 });
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+    }
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        const savedMeta = localStorage.getItem(META_KEY);
+        if (savedMeta) meta = JSON.parse(savedMeta);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            items = parsed;
+            return;
+          }
+        }
+      } catch (e) { console.error(e); }
+
+      items = INITIAL_DATA.map(row => ({
+        material: String(row[0]),
+        desc: String(row[1]),
+        deposito: String(row[2]),
+        grupo: String(row[3] || 'ZDIVERSOS'),
+        um: String(row[4]),
+        sap: Number(row[5]) || 0,
+        econ: row[6] !== null && row[6] !== undefined ? Number(row[6]) : null
+      }));
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+        localStorage.setItem(META_KEY, JSON.stringify(meta));
+      } catch (e) { console.error(e); }
+    }
+
+    function renderGroupFilterBar() {
+      const bar = document.getElementById('group-filter-bar');
+      const groupsMap = new Map();
+      items.forEach(it => {
+        const key = String(it.grupo || '').trim().toUpperCase();
+        if (key) groupsMap.set(key, (groupsMap.get(key) || 0) + 1);
+      });
+
+      if (groupsMap.size === 0) {
+        bar.classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+
+      const preferredOrder = ['ZDIVERSOS', 'ZCOMIDAS', 'ZBEBIDAS'];
+      const sortedKeys = [...groupsMap.keys()].sort((a, b) => {
+        const ia = preferredOrder.indexOf(a);
+        const ib = preferredOrder.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.localeCompare(b);
+      });
+
+      if (groupFilter !== 'ALL' && !groupsMap.has(groupFilter)) {
+        groupFilter = 'ALL';
+      }
+
+      const allActive = groupFilter === 'ALL';
+      let html = `
+        <button onclick="setGroupFilter('ALL')" class="px-3 py-1 rounded-lg text-xs font-bold shrink-0 transition-colors ${
+          allActive
+            ? 'bg-sky-400 text-slate-950 shadow-sm'
+            : 'bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700'
+        }">
+          Categorias (${items.length})
+        </button>
+      `;
+
+      for (const grp of sortedKeys) {
+        const count = groupsMap.get(grp);
+        const label = formatGroupLabel(grp);
+        const active = groupFilter === grp;
+        html += `
+          <button onclick="setGroupFilter('${grp}')" class="px-3 py-1 rounded-lg text-xs font-bold shrink-0 transition-colors ${
+            active
+              ? 'bg-sky-400 text-slate-950 shadow-sm'
+              : 'bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700'
+          }">
+            ${escapeHtml(label)} (${count})
+          </button>
+        `;
+      }
+      bar.innerHTML = html;
+    }
+
+    function setGroupFilter(grp) {
+      groupFilter = grp;
+      renderGroupFilterBar();
+      renderList();
+    }
+
+    function populateUnitFilter() {
+      const select = document.getElementById('unit-filter');
+      const current = select.value;
+      const units = [...new Set(items.map(i => i.um).filter(Boolean))].sort();
+      select.innerHTML = '<option value="ALL">UM: Todas</option>' +
+        units.map(u => `<option value="${u}">UM: ${u}</option>`).join('');
+      if (units.includes(current)) select.value = current;
+    }
+
+    function updateStats() {
+      const total = items.length;
+      let counted = 0, ok = 0, diff = 0;
+      for (const it of items) {
+        if (it.econ !== null && it.econ !== '') {
+          counted++;
+          const d = Number((it.sap - it.econ).toFixed(4));
+          if (d === 0) ok++; else diff++;
+        }
+      }
+      document.getElementById('stat-counted').textContent = counted;
+      document.getElementById('stat-total').textContent = total;
+      document.getElementById('stat-ok').textContent = ok;
+      document.getElementById('stat-diff').textContent = diff;
+      const pct = total > 0 ? Math.round((counted / total) * 100) : 0;
+      document.getElementById('progress-bar').style.width = pct + '%';
+
+      const deps = [...new Set(items.map(i => i.deposito).filter(Boolean))].join(', ');
+      document.getElementById('file-subtitle').textContent = `${meta.filename} • Depósito ${deps || '201'}`;
+    }
+
+    function setStatusFilter(filter) {
+      statusFilter = filter;
+      document.querySelectorAll('.filter-pill').forEach(btn => {
+        if (btn.dataset.filter === filter) {
+          btn.className = 'filter-pill px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500 text-slate-950 shrink-0';
+        } else {
+          btn.className = 'filter-pill px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 shrink-0';
+        }
+      });
+      renderList();
+    }
+
+    function onSearchInput() {
+      const val = document.getElementById('search-input').value;
+      document.getElementById('clear-search-btn').classList.toggle('hidden', val.length === 0);
+      renderList();
+    }
+
+    function clearSearch() {
+      const inp = document.getElementById('search-input');
+      inp.value = '';
+      document.getElementById('clear-search-btn').classList.add('hidden');
+      renderList();
+    }
+
+    function renderList() {
+      const query = normalizeText(document.getElementById('search-input').value);
+      const tokens = query.split(/\s+/).filter(Boolean);
+      const unitFilter = document.getElementById('unit-filter').value;
+
+      const filtered = [];
+      items.forEach((it, idx) => {
+        if (groupFilter !== 'ALL' && String(it.grupo || '').trim().toUpperCase() !== groupFilter) return;
+        if (unitFilter !== 'ALL' && it.um !== unitFilter) return;
+
+        const isCounted = it.econ !== null && it.econ !== '';
+        const diffVal = isCounted ? Number((it.sap - it.econ).toFixed(4)) : null;
+
+        if (statusFilter === 'pending' && isCounted) return;
+        if (statusFilter === 'counted' && !isCounted) return;
+        if (statusFilter === 'diff' && (!isCounted || diffVal === 0)) return;
+        if (statusFilter === 'ok' && (!isCounted || diffVal !== 0)) return;
+
+        if (tokens.length > 0) {
+          const hay = normalizeText(it.material + ' ' + it.desc + ' ' + formatGroupLabel(it.grupo));
+          for (const tk of tokens) {
+            if (!hay.includes(tk)) return;
+          }
+        }
+        filtered.push({ it, idx });
+      });
+
+      document.getElementById('results-label').textContent = `A mostrar ${filtered.length} de ${items.length} artigos`;
+      const container = document.getElementById('items-container');
+      const empty = document.getElementById('empty-state');
+
+      if (filtered.length === 0) {
+        container.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+
+      container.innerHTML = filtered.map(({ it, idx }) => {
+        const isCounted = it.econ !== null && it.econ !== '';
+        const diffVal = isCounted ? Number((it.sap - it.econ).toFixed(4)) : null;
+
+        let cardBorder = 'border-slate-200 bg-white';
+        let diffBadge = '<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-xs font-semibold">Por contar</span>';
+
+        if (isCounted && diffVal === 0) {
+          cardBorder = 'border-emerald-300 bg-emerald-50/40';
+          diffBadge = '<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-xs font-bold">Dif: 0 (Certo)</span>';
+        } else if (isCounted && diffVal !== 0) {
+          cardBorder = 'border-amber-300 bg-amber-50/40';
+          const sign = diffVal > 0 ? '+' : '';
+          diffBadge = `<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-xs font-bold">Dif: ${sign}${formatNum(diffVal)}</span>`;
+        }
+
+        const grpLabel = formatGroupLabel(it.grupo);
+        const grpBadge = it.grupo
+          ? `<span class="px-2 py-0.5 rounded-md border text-[11px] font-bold ${getGroupBadgeStyle(it.grupo)}">${escapeHtml(grpLabel)}</span>`
+          : '';
+
+        return `
+          <div class="rounded-2xl border ${cardBorder} p-3 shadow-sm transition-colors">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-xs font-bold">${it.material}</span>
+                  ${grpBadge}
+                  <span class="px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 text-[11px] font-bold">${it.um}</span>
+                  ${diffBadge}
+                </div>
+                <h3 class="font-bold text-sm sm:text-base text-slate-900 mt-1 leading-snug">${escapeHtml(it.desc)}</h3>
+              </div>
+              <div class="text-right shrink-0 bg-slate-100 px-2.5 py-1 rounded-xl border border-slate-200">
+                <span class="block text-[10px] uppercase tracking-wider text-slate-500 font-bold">SAP</span>
+                <span class="text-sm sm:text-base font-extrabold text-slate-800">${formatNum(it.sap)}</span>
+              </div>
+            </div>
+
+            <div class="mt-2.5 flex items-center gap-1.5">
+              <button onclick="setExactSAP(${idx})" title="Confirmar igual ao SAP" class="px-2.5 h-10 rounded-xl bg-emerald-100 hover:bg-emerald-200 active:bg-emerald-300 text-emerald-900 font-bold text-xs shrink-0">✓ SAP</button>
+              <button onclick="setZero(${idx})" title="Sem stock (0)" class="px-2.5 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 font-bold text-xs shrink-0">0</button>
+
+              <div class="flex items-center flex-1 bg-slate-50 rounded-xl border border-slate-300 overflow-hidden h-10">
+                <button onclick="stepItem(${idx}, -1)" class="w-10 h-full bg-slate-200/80 active:bg-slate-300 font-black text-base text-slate-800 shrink-0">−</button>
+                <input
+                  type="number"
+                  step="any"
+                  inputmode="decimal"
+                  placeholder="Qtd..."
+                  value="${isCounted ? it.econ : ''}"
+                  onchange="updateItemValue(${idx}, this.value)"
+                  class="w-full h-full text-center font-extrabold text-base bg-transparent text-slate-900 focus:outline-none"
+                />
+                <button onclick="stepItem(${idx}, 1)" class="w-10 h-full bg-slate-200/80 active:bg-slate-300 font-black text-base text-slate-800 shrink-0">+</button>
+              </div>
+
+              <button onclick="openCalcModal(${idx})" title="Calculadora de Caixas" class="px-2.5 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs shrink-0">Somar</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function updateItemValue(idx, rawVal) {
+      if (rawVal === '' || rawVal === null || rawVal === undefined) {
+        items[idx].econ = null;
+      } else {
+        const num = parseFloat(String(rawVal).replace(',', '.'));
+        items[idx].econ = Number.isNaN(num) ? null : num;
+      }
+      saveState();
+      updateStats();
+      renderList();
+    }
+
+    function stepItem(idx, delta) {
+      const cur = items[idx].econ === null ? 0 : Number(items[idx].econ);
+      const next = Math.max(0, Number((cur + delta).toFixed(4)));
+      items[idx].econ = next;
+      saveState();
+      updateStats();
+      renderList();
+    }
+
+    function setExactSAP(idx) {
+      items[idx].econ = items[idx].sap;
+      saveState();
+      updateStats();
+      renderList();
+      showToast(`Confirmado: ${items[idx].sap} ${items[idx].um}`);
+    }
+
+    function setZero(idx) {
+      items[idx].econ = 0;
+      saveState();
+      updateStats();
+      renderList();
+    }
+
+    function resetAllCounts() {
+      if (!confirm('Tem a certeza que pretende limpar todas as contagens de ECONOMATO?')) return;
+      items.forEach(it => it.econ = null);
+      saveState();
+      updateStats();
+      renderList();
+      showToast('Contagens limpas.');
+    }
+
+    // --- CAMERA BARCODE, OCR & PHOTO FALLBACK SCANNER ---
+    async function openCameraModal() {
+      const modal = document.getElementById('camera-modal');
+      const statusEl = document.getElementById('camera-status');
+      const candBox = document.getElementById('ocr-candidates');
+      const photoRow = document.getElementById('photo-fallback-row');
+      if (photoRow) photoRow.classList.add('hidden');
+      candBox.classList.add('hidden');
+      candBox.innerHTML = '';
+      modal.classList.remove('hidden');
+
+      if ('BarcodeDetector' in window) {
+        try {
+          barcodeDetector = new BarcodeDetector({
+            formats: ['code_128', 'code_39', 'code_93', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'qr_code', 'data_matrix']
+          });
+        } catch (e) {
+          barcodeDetector = new BarcodeDetector();
+        }
+      }
+
+      const isSecure = window.isSecureContext || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+      if (!isSecure) {
+        statusEl.textContent = 'Ficheiro local sem HTTPS: use "Fotografar Etiqueta" abaixo para ler o número SAP.';
+        if (photoRow) photoRow.classList.remove('hidden');
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusEl.textContent = 'Câmara direta indisponível neste modo. Use "Fotografar Etiqueta" abaixo.';
+        if (photoRow) photoRow.classList.remove('hidden');
+        return;
+      }
+
+      try {
+        try {
+          cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false
+          });
+        } catch (e1) {
+          cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false
+          });
+        }
+
+        const video = document.getElementById('camera-video');
+        video.srcObject = cameraStream;
+        await video.play();
+
+        const track = cameraStream.getVideoTracks()[0];
+        const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+        if (caps.torch) {
+          document.getElementById('torch-btn').classList.remove('hidden');
+        }
+
+        statusEl.textContent = barcodeDetector
+          ? 'Leitor ativo: aponte ao código de barras ou use OCR'
+          : 'Câmara pronta: aponte ao código e toque no botão azul';
+
+        if (barcodeDetector) {
+          scanLoopActive = true;
+          requestAnimationFrame(barcodeScanLoop);
+        }
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = 'Câmara bloqueada pelo navegador em ficheiro local. Use "Fotografar Etiqueta" abaixo.';
+        if (photoRow) photoRow.classList.remove('hidden');
+      }
+    }
+
+    function closeCameraModal() {
+      scanLoopActive = false;
+      torchOn = false;
+      document.getElementById('torch-btn').classList.add('hidden');
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(t => t.stop());
+        cameraStream = null;
+      }
+      document.getElementById('camera-modal').classList.add('hidden');
+    }
+
+    async function toggleTorch() {
+      if (!cameraStream) return;
+      const track = cameraStream.getVideoTracks()[0];
+      try {
+        torchOn = !torchOn;
+        await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+      } catch (e) { console.error(e); }
+    }
+
+    async function barcodeScanLoop() {
+      if (!scanLoopActive || !barcodeDetector) return;
+      const video = document.getElementById('camera-video');
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        try {
+          const barcodes = await barcodeDetector.detect(video);
+          for (const bc of barcodes) {
+            const raw = String(bc.rawValue || '').trim();
+            const foundIdx = findMaterialByScannedText(raw);
+            if (foundIdx !== -1) {
+              triggerScanFeedback();
+              closeCameraModal();
+              openQuickCountModal(foundIdx);
+              return;
+            }
+          }
+        } catch (e) {}
+      }
+      if (scanLoopActive) {
+        setTimeout(() => requestAnimationFrame(barcodeScanLoop), 180);
+      }
+    }
+
+    function findMaterialByScannedText(text) {
+      const clean = String(text || '').trim();
+      if (!clean) return -1;
+
+      let idx = items.findIndex(it => it.material === clean);
+      if (idx !== -1) return idx;
+
+      const noZeros = clean.replace(/^0+/, '');
+      idx = items.findIndex(it => it.material.replace(/^0+/, '') === noZeros);
+      if (idx !== -1) return idx;
+
+      const digitGroups = clean.match(/\d{5,10}/g) || [];
+      for (const dg of digitGroups) {
+        idx = items.findIndex(it => it.material === dg || it.material.replace(/^0+/, '') === dg.replace(/^0+/, ''));
+        if (idx !== -1) return idx;
+      }
+      return -1;
+    }
+
+    async function processImageSourceForBarcodeAndOCR(imgSource) {
+      const statusEl = document.getElementById('camera-status');
+      const candBox = document.getElementById('ocr-candidates');
+      candBox.classList.add('hidden');
+      candBox.innerHTML = '';
+
+      if ('BarcodeDetector' in window) {
+        try {
+          const bd = barcodeDetector || new BarcodeDetector();
+          const codes = await bd.detect(imgSource);
+          for (const c of codes) {
+            const foundIdx = findMaterialByScannedText(String(c.rawValue || '').trim());
+            if (foundIdx !== -1) {
+              triggerScanFeedback();
+              closeCameraModal();
+              openQuickCountModal(foundIdx);
+              return;
+            }
+          }
+        } catch (e) {}
+      }
+
+      const result = await Tesseract.recognize(imgSource, 'eng', {
+        tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz- '
+      });
+      const rawText = result.data.text || '';
+      const foundIdx = findMaterialByScannedText(rawText);
+
+      if (foundIdx !== -1) {
+        triggerScanFeedback();
+        closeCameraModal();
+        openQuickCountModal(foundIdx);
+      } else {
+        const nums = [...new Set((rawText.match(/\d{4,10}/g) || []))];
+        statusEl.textContent = nums.length
+          ? `Números lidos (${nums.join(', ')}) não correspondem a um código SAP da lista.`
+          : 'Não foi possível ler números nítidos. Tente novamente mais perto da etiqueta.';
+
+        if (nums.length > 0) {
+          candBox.classList.remove('hidden');
+          candBox.innerHTML = nums.map(n =>
+            `<button onclick="searchFromOCR('${n}')" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-xs text-white font-mono">Pesquisar "${n}"</button>`
+          ).join('');
+        }
+      }
+    }
+
+    async function captureAndRunOCR() {
+      const video = document.getElementById('camera-video');
+      const canvas = document.getElementById('ocr-canvas');
+      const btn = document.getElementById('ocr-btn');
+      const btnText = document.getElementById('ocr-btn-text');
+      const statusEl = document.getElementById('camera-status');
+
+      if (!video || !video.srcObject || video.videoWidth === 0) {
+        document.getElementById('photo-capture-input').click();
+        return;
+      }
+
+      btn.disabled = true;
+      btnText.textContent = 'A ler números da etiqueta...';
+      statusEl.textContent = 'A analisar imagem...';
+
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const cw = Math.round(vw * 0.8);
+      const ch = Math.round(vh * 0.45);
+      const sx = Math.round((vw - cw) / 2);
+      const sy = Math.round((vh - ch) / 2);
+
+      canvas.width = cw;
+      canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, sx, sy, cw, ch, 0, 0, cw, ch);
+
+      try {
+        await processImageSourceForBarcodeAndOCR(canvas);
+      } catch (e) {
+        statusEl.textContent = 'Erro na leitura OCR. Tente novamente.';
+        console.error(e);
+      } finally {
+        btn.disabled = false;
+        btnText.textContent = 'Ler Número Impresso na Etiqueta (OCR)';
+      }
+    }
+
+    function handlePhotoCapture(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const statusEl = document.getElementById('camera-status');
+      const btn = document.getElementById('ocr-btn');
+      const btnText = document.getElementById('ocr-btn-text');
+
+      btn.disabled = true;
+      btnText.textContent = 'A ler fotografia...';
+      statusEl.textContent = 'A processar fotografia da etiqueta...';
+
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = async function() {
+        try {
+          const canvas = document.getElementById('ocr-canvas');
+          const maxW = 1280;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          await processImageSourceForBarcodeAndOCR(canvas);
+        } catch (e) {
+          statusEl.textContent = 'Erro ao ler a fotografia.';
+          console.error(e);
+        } finally {
+          URL.revokeObjectURL(url);
+          btn.disabled = false;
+          btnText.textContent = 'Ler Número Impresso na Etiqueta (OCR)';
+          event.target.value = '';
+        }
+      };
+      img.src = url;
+    }
+
+    function searchFromOCR(code) {
+      closeCameraModal();
+      const inp = document.getElementById('search-input');
+      inp.value = code;
+      onSearchInput();
+    }
+
+    function triggerScanFeedback() {
+      if (navigator.vibrate) navigator.vibrate(120);
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.value = 0.12;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, 110);
+      } catch (e) {}
+    }
+
+    // --- QUICK COUNT MODAL ---
+    function openQuickCountModal(idx) {
+      quickIndex = idx;
+      const it = items[idx];
+      document.getElementById('qc-code').textContent = it.material;
+      const grpEl = document.getElementById('qc-group');
+      if (it.grupo) {
+        grpEl.textContent = formatGroupLabel(it.grupo);
+        grpEl.classList.remove('hidden');
+      } else {
+        grpEl.classList.add('hidden');
+      }
+      document.getElementById('qc-unit').textContent = it.um;
+      document.getElementById('qc-name').textContent = it.desc;
+      document.getElementById('qc-sap').textContent = formatNum(it.sap);
+      document.getElementById('qc-sap-btn').textContent = formatNum(it.sap);
+
+      const inp = document.getElementById('qc-input');
+      inp.value = it.econ !== null ? it.econ : '';
+      updateQuickCountDiff();
+
+      document.getElementById('quick-count-modal').classList.remove('hidden');
+      setTimeout(() => { inp.focus(); inp.select(); }, 80);
+    }
+
+    function closeQuickCountModal() {
+      document.getElementById('quick-count-modal').classList.add('hidden');
+      quickIndex = null;
+    }
+
+    function updateQuickCountDiff() {
+      if (quickIndex === null) return;
+      const it = items[quickIndex];
+      const valStr = document.getElementById('qc-input').value;
+      const diffEl = document.getElementById('qc-diff');
+      if (valStr === '') {
+        diffEl.textContent = '—';
+        diffEl.className = 'text-lg font-extrabold text-slate-400';
+        return;
+      }
+      const num = parseFloat(valStr.replace(',', '.'));
+      if (Number.isNaN(num)) return;
+      const diff = Number((it.sap - num).toFixed(4));
+      if (diff === 0) {
+        diffEl.textContent = '0 (Certo)';
+        diffEl.className = 'text-lg font-extrabold text-emerald-600';
+      } else {
+        diffEl.textContent = (diff > 0 ? '+' : '') + formatNum(diff);
+        diffEl.className = 'text-lg font-extrabold text-amber-600';
+      }
+    }
+
+    function adjustQuickCount(delta) {
+      const inp = document.getElementById('qc-input');
+      const cur = inp.value === '' ? 0 : parseFloat(inp.value.replace(',', '.')) || 0;
+      inp.value = Math.max(0, Number((cur + delta).toFixed(4)));
+      updateQuickCountDiff();
+    }
+
+    function setQuickExactSAP() {
+      if (quickIndex === null) return;
+      document.getElementById('qc-input').value = items[quickIndex].sap;
+      updateQuickCountDiff();
+    }
+
+    function setQuickZero() {
+      document.getElementById('qc-input').value = 0;
+      updateQuickCountDiff();
+    }
+
+    function saveQuickCount(scanNext) {
+      if (quickIndex === null) return;
+      const valStr = document.getElementById('qc-input').value;
+      updateItemValue(quickIndex, valStr);
+      const savedItem = items[quickIndex];
+      closeQuickCountModal();
+      showToast(`Guardado: ${savedItem.desc} (${savedItem.econ ?? '—'})`);
+      if (scanNext) {
+        openCameraModal();
+      }
+    }
+
+    // --- CALCULATOR MODAL ---
+    function openCalcModal(idx) {
+      calcIndex = idx;
+      document.getElementById('calc-item-title').textContent = `${items[idx].material} — ${items[idx].desc}`;
+      document.getElementById('calc-boxes').value = 1;
+      document.getElementById('calc-per-box').value = '';
+      document.getElementById('calc-loose').value = 0;
+      updateCalcPreview();
+      document.getElementById('calc-modal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('calc-per-box').focus(), 60);
+    }
+
+    function closeCalcModal() {
+      document.getElementById('calc-modal').classList.add('hidden');
+      calcIndex = null;
+    }
+
+    function getCalcTotal() {
+      const b = parseFloat(document.getElementById('calc-boxes').value) || 0;
+      const p = parseFloat(document.getElementById('calc-per-box').value) || 0;
+      const l = parseFloat(document.getElementById('calc-loose').value) || 0;
+      return Number((b * p + l).toFixed(4));
+    }
+
+    function updateCalcPreview() {
+      document.getElementById('calc-total').textContent = formatNum(getCalcTotal());
+    }
+
+    function applyCalc(addToExisting) {
+      if (calcIndex === null) return;
+      const tot = getCalcTotal();
+      const prev = items[calcIndex].econ === null ? 0 : Number(items[calcIndex].econ);
+      items[calcIndex].econ = addToExisting ? Number((prev + tot).toFixed(4)) : tot;
+      saveState();
+      updateStats();
+      renderList();
+      closeCalcModal();
+    }
+
+    // --- INSTALL MODAL ---
+    function openInstallModal() { document.getElementById('install-modal').classList.remove('hidden'); }
+    function closeInstallModal() { document.getElementById('install-modal').classList.add('hidden'); }
+
+    // --- IMPORT NEW SAP EXCEL / CSV ---
+    function handleImportSAP(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const sheetName = workbook.SheetNames[0];
+          const sheet = workbook.Sheets[sheetName];
+          const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+          if (rows.length < 2) {
+            alert('O ficheiro selecionado parece estar vazio.');
+            return;
+          }
+
+          let headerRowIdx = 0;
+          for (let r = 0; r < Math.min(10, rows.length); r++) {
+            const joined = rows[r].map(c => normalizeText(c)).join('|');
+            if (joined.includes('material') || joined.includes('texto') || joined.includes('sap')) {
+              headerRowIdx = r;
+              break;
+            }
+          }
+
+          const headers = rows[headerRowIdx].map(h => normalizeText(h));
+          const colMat = headers.findIndex(h => h.includes('material') && !h.includes('texto'));
+          const colDesc = headers.findIndex(h => h.includes('texto') || h.includes('descri'));
+          const colDep = headers.findIndex(h => h.includes('deposito') || h.includes('dep'));
+          const colGrp = headers.findIndex(h => h.includes('grupo') || h.includes('mercador'));
+          const colUm = headers.findIndex(h => h === 'um' || h.includes('um basica') || h.includes('unidade'));
+          const colSap = headers.findIndex(h => h === 'sap' || h.includes('stock') || h.includes('utiliz'));
+          const colEcon = headers.findIndex(h => h.includes('economato') || h.includes('contag'));
+
+          const hasGroupCol = colGrp !== -1;
+          const idxMat = colMat !== -1 ? colMat : 0;
+          const idxDesc = colDesc !== -1 ? colDesc : 1;
+          const idxDep = colDep !== -1 ? colDep : 2;
+          const idxUm = colUm !== -1 ? colUm : (hasGroupCol ? 4 : 3);
+          const idxSap = colSap !== -1 ? colSap : (hasGroupCol ? 5 : 4);
+          const idxEcon = colEcon !== -1 ? colEcon : (hasGroupCol ? 6 : 5);
+
+          const parsedItems = [];
+          for (let r = headerRowIdx + 1; r < rows.length; r++) {
+            const row = rows[r];
+            const mat = String(row[idxMat] ?? '').trim();
+            const desc = String(row[idxDesc] ?? '').trim();
+            if (!mat && !desc) continue;
+
+            const rawSap = String(row[idxSap] ?? '0').replace(/\s/g, '').replace(',', '.');
+            const sapVal = parseFloat(rawSap);
+
+            let econVal = null;
+            if (row[idxEcon] !== '' && row[idxEcon] !== null && row[idxEcon] !== undefined) {
+              const parsedE = parseFloat(String(row[idxEcon]).replace(/\s/g, '').replace(',', '.'));
+              if (!Number.isNaN(parsedE)) econVal = parsedE;
+            }
+
+            parsedItems.push({
+              material: mat,
+              desc: desc || 'Sem descrição',
+              deposito: String(row[idxDep] ?? '201').trim() || '201',
+              grupo: hasGroupCol ? String(row[colGrp] ?? '').trim() : '',
+              um: String(row[idxUm] ?? 'UN').trim() || 'UN',
+              sap: Number.isNaN(sapVal) ? 0 : sapVal,
+              econ: econVal
+            });
+          }
+
+          if (parsedItems.length === 0) {
+            alert('Não foram encontrados artigos válidos no ficheiro.');
+            return;
+          }
+
+          if (confirm(`Foram encontrados ${parsedItems.length} artigos em "${file.name}". Pretende carregar esta nova lista?`)) {
+            items = parsedItems;
+            meta = { filename: file.name, sheetName, hasGroupCol };
+            groupFilter = 'ALL';
+            saveState();
+            renderGroupFilterBar();
+            populateUnitFilter();
+            updateStats();
+            renderList();
+            showToast(`Importados ${items.length} artigos de ${file.name}`);
+          }
+        } catch (err) {
+          console.error(err);
+          alert('Erro ao ler o ficheiro Excel/CSV. Verifique se o formato é válido.');
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // --- EXPORT TO EXCEL (.XLSX) ---
+    function exportToExcel() {
+      const includeGroup = meta.hasGroupCol || items.some(it => it.grupo && it.grupo.trim() !== '');
+      const wsData = includeGroup
+        ? [['Material', 'Texto breve material', 'Depósito', 'Grupo de mercadorias', 'UM básica', 'sap', 'economato', 'diferenças']]
+        : [['Material', 'Texto breve material', 'Depósito', 'UM básica', 'SAP', 'ECONOMATO', 'DIFERENÇAS']];
+
+      items.forEach((it, idx) => {
+        const excelRow = idx + 2;
+        if (includeGroup) {
+          wsData.push([
+            it.material,
+            it.desc,
+            it.deposito,
+            it.grupo || '',
+            it.um,
+            it.sap,
+            it.econ !== null ? it.econ : '',
+            { f: `F${excelRow}-G${excelRow}` }
+          ]);
+        } else {
+          wsData.push([
+            it.material,
+            it.desc,
+            it.deposito,
+            it.um,
+            it.sap,
+            it.econ !== null ? it.econ : '',
+            { f: `E${excelRow}-F${excelRow}` }
+          ]);
+        }
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(wsData);
+      ws['!cols'] = includeGroup
+        ? [{ wch: 12 }, { wch: 44 }, { wch: 10 }, { wch: 22 }, { wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 14 }]
+        : [{ wch: 12 }, { wch: 44 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 14 }];
+      XLSX.utils.book_append_sheet(wb, ws, meta.sheetName || 'Data');
+
+      const baseName = meta.filename.replace(/\.(xlsx|xls|csv)$/i, '');
+      const dateStr = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `${baseName}_CONTAGEM_${dateStr}.xlsx`);
+      showToast('Ficheiro Excel exportado!');
+    }
+
+    // --- COPY ECONOMATO COLUMN ---
+    async function copyEconomatoColumn() {
+      const includeGroup = meta.hasGroupCol || items.some(it => it.grupo && it.grupo.trim() !== '');
+      const targetCell = includeGroup ? 'G2' : 'F2';
+      const lines = items.map(it => {
+        if (it.econ === null || it.econ === undefined) return '';
+        return String(it.econ).replace('.', ',');
+      }).join('\n');
+
+      try {
+        await navigator.clipboard.writeText(lines);
+        showToast(`Coluna ECONOMATO copiada! Cole na célula ${targetCell} do Excel.`);
+      } catch (e) {
+        const ta = document.createElement('textarea');
+        ta.value = lines;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(`Coluna ECONOMATO copiada! Cole na célula ${targetCell} do Excel.`);
+      }
+    }
+
+    // Boot
+    loadState();
+    renderGroupFilterBar();
+    populateUnitFilter();
+    updateStats();
+    renderList();
+  </script>
+</body>
+</html>
